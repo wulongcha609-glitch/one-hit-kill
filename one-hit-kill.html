@@ -1,0 +1,1445 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>One hit kill</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      /* 背景を青に水色の格子状の線が入ったものにする */
+      background-color: #0b3d91;
+      background-image:
+        linear-gradient(to right, rgba(125, 211, 252, 0.25) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(125, 211, 252, 0.25) 1px, transparent 1px);
+      background-size: 28px 28px;
+      color: #fff;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      min-height: 100dvh;
+      padding: 36px 28px; /* 四角の外側全体に広めの余白 */
+      overflow: hidden;
+      touch-action: none;
+    }
+    h1 {
+      font-size: 1.5rem;
+      margin-bottom: 10px;
+      letter-spacing: 0.06em;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      cursor: pointer;
+    }
+    #hud {
+      width: 100%;
+      max-width: 340px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.92rem;
+      margin-bottom: 14px;
+      padding: 0 4px;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+    }
+    #livesWrap {
+      display: none;
+      font-size: 0.88rem;
+      color: #fdba74;
+      font-weight: bold;
+    }
+    /* 四角いボックス（余白を確保しつつ画面に収まるサイズ） */
+    .game-container {
+      position: relative;
+      width: min(340px, calc(100vw - 88px));
+      height: min(340px, calc(100vw - 88px));
+      margin: 12px;
+      border-radius: 14px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+      border: 3px solid #7dd3fc;
+      background: #0a2a66;
+      flex-shrink: 0;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: 11px;
+    }
+    /* 攻撃予告インジケーター（四角の外側に表示） */
+    #indicatorLayer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+    }
+    .spawn-indicator {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      animation: indicatorPulse 0.35s infinite alternate;
+    }
+    /* 白い攻撃を打つ茶色の四角 */
+    .ind-white {
+      width: 18px;
+      height: 18px;
+      background-color: #8b5a2b;
+      border: 2px solid #ffffff;
+      border-radius: 3px;
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.7);
+    }
+    /* 黒と茶色の攻撃を打つ緑色の四角 */
+    .ind-black {
+      width: 20px;
+      height: 20px;
+      background-color: #22c55e;
+      border: 2px solid #dcfce7;
+      border-radius: 3px;
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.85);
+    }
+    /* 青い攻撃を打つ白い円 */
+    .ind-blue {
+      width: 20px;
+      height: 20px;
+      background-color: #ffffff;
+      border: 2px solid #7dd3fc;
+      border-radius: 50%;
+      box-shadow: 0 0 10px rgba(186, 230, 253, 0.9);
+    }
+    @keyframes indicatorPulse {
+      from { transform: translate(-50%, -50%) scale(0.92); opacity: 0.82; }
+      to   { transform: translate(-50%, -50%) scale(1.12); opacity: 1; }
+    }
+
+    #overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(10, 25, 58, 0.88);
+      border-radius: 11px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+      z-index: 20;
+    }
+    #overlay.hidden {
+      display: none;
+    }
+    #overlay h2 {
+      font-size: 1.8rem;
+      margin-bottom: 10px;
+      color: #7dd3fc;
+      cursor: pointer;
+    }
+    #overlay p {
+      margin-bottom: 14px;
+      font-size: 0.82rem;
+      line-height: 1.65;
+      color: #e2e8f0;
+    }
+    /* 裏コマンド入力欄 */
+    #secretBox {
+      display: none;
+      margin-bottom: 14px;
+      width: 100%;
+      max-width: 220px;
+    }
+    #secretBox.visible {
+      display: flex;
+      gap: 6px;
+      justify-content: center;
+    }
+    #secretInput {
+      width: 130px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid #7dd3fc;
+      background: rgba(15, 23, 42, 0.9);
+      color: #fff;
+      font-size: 0.85rem;
+      text-align: center;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    #secretApplyBtn {
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      border-radius: 6px;
+      background: #0ea5e9;
+      border: 1px solid #bae6fd;
+      color: #fff;
+      cursor: pointer;
+    }
+    #secretStatus {
+      font-size: 0.72rem;
+      color: #fdba74;
+      min-height: 1.1em;
+      margin-bottom: 10px;
+    }
+    button {
+      background: #0284c7;
+      color: #fff;
+      border: 2px solid #7dd3fc;
+      padding: 11px 28px;
+      font-size: 1rem;
+      font-weight: bold;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: transform 0.1s, background 0.2s;
+      pointer-events: auto;
+    }
+    button:hover {
+      background: #0369a1;
+    }
+    button:active {
+      transform: scale(0.95);
+    }
+
+    .hint {
+      margin-top: 16px;
+      font-size: 0.78rem;
+      color: #bae6fd;
+      text-align: center;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+      line-height: 1.5;
+    }
+
+    /* 画面のどこをタップしても出現する動的仮想ジョイスティック */
+    #joystick-base {
+      position: fixed;
+      width: 116px;
+      height: 116px;
+      margin-left: -58px;
+      margin-top: -58px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.12);
+      border: 2px solid rgba(125, 211, 252, 0.65);
+      pointer-events: none;
+      display: none;
+      z-index: 50;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    }
+    #joystick-stick {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 48px;
+      height: 48px;
+      margin-left: -24px;
+      margin-top: -24px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #7dd3fc, #0284c7);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      transform: translate(0px, 0px);
+    }
+  </style>
+</head>
+<body>
+
+  <h1 id="pageTitle">One hit kill</h1>
+  <div id="hud">
+    <span>耐久: <strong id="time">0.0</strong>秒</span>
+    <span id="livesWrap">残基: <strong id="lives">3</strong></span>
+    <span>ベスト: <strong id="best">0.0</strong>秒</span>
+  </div>
+
+  <div class="game-container">
+    <canvas id="gameCanvas" width="360" height="360"></canvas>
+    <div id="indicatorLayer"></div>
+    <div id="overlay">
+      <h2 id="overlayTitle">One hit kill</h2>
+      <p id="overlayText">
+        青：雪の結晶が集まった遅い弾 / 白▲：点線の先へ飛ぶ<br>
+        黒・茶：予告内は速度50%・2秒後に黒が攻撃<br>
+        黒い宝石：3秒間 白▲を無効化<br>
+        水色の宝石：3秒間 黒の攻撃＆減速を無視
+      </p>
+      <div id="secretBox">
+        <input type="text" id="secretInput" placeholder="コマンド入力" maxlength="8" autocomplete="off">
+        <button type="button" id="secretApplyBtn">適用</button>
+      </div>
+      <div id="secretStatus"></div>
+      <button id="startBtn">スタート</button>
+    </div>
+  </div>
+
+  <div class="hint">
+    画面のどこをタップしても仮想ジョイスティックが出現します<br>
+    PCは [WASD] / [矢印キー] またはマウスドラッグで操作
+  </div>
+
+  <!-- 動的仮想ジョイスティック -->
+  <div id="joystick-base">
+    <div id="joystick-stick"></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const indicatorLayer = document.getElementById('indicatorLayer');
+    const pageTitle = document.getElementById('pageTitle');
+    const timeEl = document.getElementById('time');
+    const bestEl = document.getElementById('best');
+    const livesWrap = document.getElementById('livesWrap');
+    const livesEl = document.getElementById('lives');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlayText = document.getElementById('overlayText');
+    const secretBox = document.getElementById('secretBox');
+    const secretInput = document.getElementById('secretInput');
+    const secretApplyBtn = document.getElementById('secretApplyBtn');
+    const secretStatus = document.getElementById('secretStatus');
+    const startBtn = document.getElementById('startBtn');
+
+    const joystickBase = document.getElementById('joystick-base');
+    const joystickStick = document.getElementById('joystick-stick');
+
+    const DEFAULT_OVERLAY_HTML = `
+      青：雪の結晶が集まった遅い弾 / 白▲：点線の先へ飛ぶ<br>
+      黒・茶：予告内は速度50%・2秒後に黒が攻撃<br>
+      黒い宝石：3秒間 白▲を無効化<br>
+      水色の宝石：3秒間 黒の攻撃＆減速を無視
+    `;
+
+    let bestTime = parseFloat(localStorage.getItem('one_hit_kill_best') || '0');
+    if (Number.isNaN(bestTime)) bestTime = 0;
+    bestEl.textContent = bestTime.toFixed(1);
+
+    const NORMAL_PLAYER_COLOR = '#4ecca3'; // 通常：緑
+    const GOD_PLAYER_COLOR = '#fdba74';    // 裏コマンドG：薄橙色
+    const BLACK_GEM_COLOR = '#111111';     // 黒
+    const CYAN_GEM_COLOR = '#38bdf8';      // 水色
+
+    // 裏コマンド状態
+    const cheats = {
+      threeLives: false, // G
+      onlyBlack: false,  // J
+      onlyWhite: false,  // D
+      onlyBlue: false,   // R
+      whiteZones: false  // H
+    };
+
+    // プレイヤー（小さな丸）
+    const player = {
+      x: canvas.width / 2,
+      y: canvas.height / 2,
+      radius: 8,
+      speed: 3.1,
+      color: NORMAL_PLAYER_COLOR
+    };
+
+    // ゲーム状態
+    let blueOrbs = [];       // 雪の結晶が集まったような見た目の遅い青の攻撃
+    let blackZones = [];     // 予告エリアが2秒後に攻撃になる黒の攻撃（最小サイズ統一・茶色:黒 = 4:6）
+    let whiteTriangles = []; // 軌道予測線が消えない白い鋭角二等辺三角形の攻撃
+    let whiteZones = [];     // 裏コマンドH：1秒後に攻撃判定が出る小さめの白いダメージエリア
+    let gems = [];           // 宝石アイテム（black / cyan）
+    let pendingSpawns = [];  // 1秒前に四角の外側に予告インジケーターを出して待機する攻撃
+
+    let lives = 1;
+    let invulnTimer = 0;     // 被弾後の無敵時間（残基減少時）
+    let whiteZoneSpawnTimer = 0; // H用：0.1秒おき（100ms）
+
+    // 宝石のバフ効果タイマー（ミリ秒）
+    let blackBuffTimer = 0;  // 白い三角の攻撃を無効化（3秒）
+    let cyanBuffTimer = 0;   // 黒い攻撃と移動速度低下を無視（3秒）
+    let lastGemType = null;  // 明滅表示の優先色決定用
+    let nextGemDelay = 0;    // 次の宝石が湧くまでの時間（10秒）
+
+    let survivalMs = 0;      // 耐久時間（ミリ秒）
+    let frameCount = 0;
+    let isPlaying = false;
+    let isGameOverScreen = false;
+    let animationId = null;
+    let lastTime = 0;
+
+    function isAnyCheatActive() {
+      return cheats.threeLives || cheats.onlyBlack || cheats.onlyWhite || cheats.onlyBlue || cheats.whiteZones;
+    }
+
+    // タイトルクリックで裏コマンド入力欄を表示（ゲーム開始前のみ）
+    function toggleSecretBox() {
+      if (isPlaying || isGameOverScreen) return;
+      secretBox.classList.toggle('visible');
+      if (secretBox.classList.contains('visible')) {
+        secretInput.focus();
+      }
+    }
+    pageTitle.addEventListener('click', toggleSecretBox);
+    overlayTitle.addEventListener('click', toggleSecretBox);
+
+    function applySecretCommand() {
+      const raw = secretInput.value.toUpperCase().replace(/[^A-Z]/g, '');
+      cheats.threeLives = raw.includes('G');
+      cheats.onlyBlack = raw.includes('J');
+      cheats.onlyWhite = raw.includes('D');
+      cheats.onlyBlue = raw.includes('R');
+      cheats.whiteZones = raw.includes('H');
+
+      const labels = [];
+      if (cheats.threeLives) labels.push('残基3つ(薄橙)');
+      if (cheats.onlyBlack) labels.push('黒・茶');
+      if (cheats.onlyWhite) labels.push('白▲');
+      if (cheats.onlyBlue) labels.push('青');
+      if (cheats.whiteZones) labels.push('白エリア連射');
+
+      secretStatus.textContent = labels.length > 0 ? `有効: ${labels.join(' / ')}（記録なし）` : '';
+    }
+
+    secretApplyBtn.addEventListener('click', applySecretCommand);
+    secretInput.addEventListener('input', applySecretCommand);
+    secretInput.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        applySecretCommand();
+        secretInput.blur();
+      }
+    });
+
+    // キーボード入力状態 (WASD + 矢印キー)
+    const keys = { up: false, down: false, left: false, right: false };
+
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement === secretInput) return;
+      const k = e.key.toLowerCase();
+      if (k === 'w' || e.key === 'ArrowUp') { keys.up = true; e.preventDefault(); }
+      if (k === 's' || e.key === 'ArrowDown') { keys.down = true; e.preventDefault(); }
+      if (k === 'a' || e.key === 'ArrowLeft') { keys.left = true; e.preventDefault(); }
+      if (k === 'd' || e.key === 'ArrowRight') { keys.right = true; e.preventDefault(); }
+    }, { passive: false });
+
+    window.addEventListener('keyup', (e) => {
+      if (document.activeElement === secretInput) return;
+      const k = e.key.toLowerCase();
+      if (k === 'w' || e.key === 'ArrowUp') keys.up = false;
+      if (k === 's' || e.key === 'ArrowDown') keys.down = false;
+      if (k === 'a' || e.key === 'ArrowLeft') keys.left = false;
+      if (k === 'd' || e.key === 'ArrowRight') keys.right = false;
+    });
+
+    // 画面のどこをタップしても出現する動的仮想ジョイスティック
+    const joystick = {
+      active: false,
+      pointerId: null,
+      originX: 0,
+      originY: 0,
+      dx: 0,
+      dy: 0,
+      maxRadius: 38
+    };
+
+    function showJoystick(x, y) {
+      joystick.originX = x;
+      joystick.originY = y;
+      joystickBase.style.left = `${x}px`;
+      joystickBase.style.top = `${y}px`;
+      joystickBase.style.display = 'block';
+      joystickStick.style.transform = 'translate(0px, 0px)';
+    }
+
+    function updateJoystick(x, y) {
+      let deltaX = x - joystick.originX;
+      let deltaY = y - joystick.originY;
+      const dist = Math.hypot(deltaX, deltaY);
+
+      if (dist > joystick.maxRadius) {
+        deltaX = (deltaX / dist) * joystick.maxRadius;
+        deltaY = (deltaY / dist) * joystick.maxRadius;
+      }
+
+      joystickStick.style.transform = `translate(${deltaX}px, ${deltaY}px)`;
+      joystick.dx = deltaX / joystick.maxRadius;
+      joystick.dy = deltaY / joystick.maxRadius;
+    }
+
+    function hideJoystick() {
+      joystick.active = false;
+      joystick.pointerId = null;
+      joystick.dx = 0;
+      joystick.dy = 0;
+      joystickBase.style.display = 'none';
+      joystickStick.style.transform = 'translate(0px, 0px)';
+    }
+
+    window.addEventListener('pointerdown', (e) => {
+      if (!isPlaying) return;
+      if (e.target.closest('button')) return;
+      if (joystick.active) return;
+      joystick.active = true;
+      joystick.pointerId = e.pointerId;
+      showJoystick(e.clientX, e.clientY);
+      updateJoystick(e.clientX, e.clientY);
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!joystick.active || e.pointerId !== joystick.pointerId) return;
+      updateJoystick(e.clientX, e.clientY);
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (e.pointerId !== joystick.pointerId) return;
+      hideJoystick();
+    });
+
+    window.addEventListener('pointercancel', (e) => {
+      if (e.pointerId !== joystick.pointerId) return;
+      hideJoystick();
+    });
+
+    function getRandomGemDelay() {
+      return 10000;
+    }
+
+    function clearPendingIndicators() {
+      pendingSpawns.forEach(p => {
+        if (p.el && p.el.parentNode) p.el.parentNode.removeChild(p.el);
+      });
+      pendingSpawns = [];
+      indicatorLayer.innerHTML = '';
+    }
+
+    function getBasePlayerColor() {
+      return cheats.threeLives ? GOD_PLAYER_COLOR : NORMAL_PLAYER_COLOR;
+    }
+
+    function showTitleScreen() {
+      isGameOverScreen = false;
+      overlayTitle.textContent = 'One hit kill';
+      overlayText.innerHTML = DEFAULT_OVERLAY_HTML;
+      startBtn.textContent = 'スタート';
+      secretBox.classList.remove('visible');
+      applySecretCommand();
+      overlay.classList.remove('hidden');
+      blueOrbs = [];
+      blackZones = [];
+      whiteTriangles = [];
+      whiteZones = [];
+      gems = [];
+      clearPendingIndicators();
+      player.x = canvas.width / 2;
+      player.y = canvas.height / 2;
+      player.color = getBasePlayerColor();
+      draw();
+    }
+
+    function startGame() {
+      isGameOverScreen = false;
+      player.x = canvas.width / 2;
+      player.y = canvas.height / 2;
+      player.color = getBasePlayerColor();
+      blueOrbs = [];
+      blackZones = [];
+      whiteTriangles = [];
+      whiteZones = [];
+      gems = [];
+      clearPendingIndicators();
+      lives = cheats.threeLives ? 3 : 1;
+      invulnTimer = 0;
+      whiteZoneSpawnTimer = 100;
+      if (cheats.threeLives) {
+        livesWrap.style.display = 'inline';
+        livesEl.textContent = lives;
+      } else {
+        livesWrap.style.display = 'none';
+      }
+      blackBuffTimer = 0;
+      cyanBuffTimer = 0;
+      lastGemType = null;
+      nextGemDelay = getRandomGemDelay();
+      survivalMs = 0;
+      frameCount = 0;
+      isPlaying = true;
+      lastTime = performance.now();
+      timeEl.textContent = '0.0';
+      secretBox.classList.remove('visible');
+      overlay.classList.add('hidden');
+      keys.up = keys.down = keys.left = keys.right = false;
+      hideJoystick();
+      loop(lastTime);
+    }
+
+    // 自機狙い3割（0.3）、自機のいないところ7割（0.7）のターゲット座標を返す
+    function getAimTarget(minAvoidDist) {
+      const aimAtPlayer = Math.random() < 0.3;
+      if (aimAtPlayer) {
+        return { x: player.x, y: player.y };
+      }
+
+      for (let i = 0; i < 20; i++) {
+        const tx = Math.random() * canvas.width;
+        const ty = Math.random() * canvas.height;
+        if (Math.hypot(tx - player.x, ty - player.y) >= minAvoidDist) {
+          return { x: tx, y: ty };
+        }
+      }
+      return {
+        x: canvas.width - player.x,
+        y: canvas.height - player.y
+      };
+    }
+
+    // 四角の外側へ予告インジケーター（1秒後に消える）を配置するヘルパー
+    function createIndicatorElement(type, side, normPos) {
+      const el = document.createElement('div');
+      el.classList.add('spawn-indicator');
+      if (type === 'white') el.classList.add('ind-white');
+      else if (type === 'black') el.classList.add('ind-black');
+      else if (type === 'blue') el.classList.add('ind-blue');
+
+      const offsetPx = 15;
+      const pct = `${(normPos * 100).toFixed(1)}%`;
+
+      if (side === 0) {
+        el.style.left = pct;
+        el.style.top = `-${offsetPx}px`;
+      } else if (side === 1) {
+        el.style.left = `calc(100% + ${offsetPx}px)`;
+        el.style.top = pct;
+      } else if (side === 2) {
+        el.style.left = pct;
+        el.style.top = `calc(100% + ${offsetPx}px)`;
+      } else {
+        el.style.left = `-${offsetPx}px`;
+        el.style.top = pct;
+      }
+
+      indicatorLayer.appendChild(el);
+      return el;
+    }
+
+    // 宝石をランダムに湧かせる（黒 or 水色）
+    function spawnGem() {
+      const type = Math.random() < 0.5 ? 'black' : 'cyan';
+      const margin = 32;
+      const x = margin + Math.random() * (canvas.width - margin * 2);
+      const y = margin + Math.random() * (canvas.height - margin * 2);
+      gems.push({
+        type,
+        x,
+        y,
+        radius: 10,
+        pulse: 0
+      });
+    }
+
+    // 裏コマンドH：小さめの白いダメージエリアを召喚
+    // 自機狙い3割 / 的はずれな位置3割 / 自機の近く4割
+    function spawnWhiteZone() {
+      const radius = 20;
+      const margin = radius + 6;
+      const r = Math.random();
+      let x = player.x;
+      let y = player.y;
+
+      if (r < 0.3) {
+        // 自機狙い3割
+        x = player.x;
+        y = player.y;
+      } else if (r < 0.6) {
+        // 的はずれな位置3割（自機から十分離れた位置）
+        let found = false;
+        for (let i = 0; i < 20; i++) {
+          const tx = margin + Math.random() * (canvas.width - margin * 2);
+          const ty = margin + Math.random() * (canvas.height - margin * 2);
+          if (Math.hypot(tx - player.x, ty - player.y) >= 110) {
+            x = tx;
+            y = ty;
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          x = canvas.width - player.x;
+          y = canvas.height - player.y;
+        }
+      } else {
+        // 自機の近く4割（距離 26〜68px 付近）
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 26 + Math.random() * 42;
+        x = player.x + Math.cos(ang) * dist;
+        y = player.y + Math.sin(ang) * dist;
+      }
+
+      x = Math.max(margin, Math.min(canvas.width - margin, x));
+      y = Math.max(margin, Math.min(canvas.height - margin, y));
+
+      whiteZones.push({
+        x,
+        y,
+        radius,
+        warnTime: 1000,   // 1秒後に攻撃判定が出る
+        activeTime: 250,  // 攻撃判定の持続時間
+        elapsed: 0,
+        active: false
+      });
+    }
+
+    // 1. 青い攻撃の予告（1秒前に四角の外側に白い円を表示）
+    function scheduleBlueOrb() {
+      const side = Math.floor(Math.random() * 4);
+      const normPos = 0.1 + Math.random() * 0.8;
+      const el = createIndicatorElement('blue', side, normPos);
+      pendingSpawns.push({
+        type: 'blue',
+        side,
+        normPos,
+        remaining: 1000,
+        el
+      });
+    }
+
+    function launchBlueOrb(side, normPos) {
+      const radius = 34 + Math.random() * 14;
+      const speed = 0.7 + Math.random() * 0.35;
+
+      let x, y;
+      if (side === 0) { x = normPos * canvas.width; y = -radius; }
+      else if (side === 1) { x = canvas.width + radius; y = normPos * canvas.height; }
+      else if (side === 2) { x = normPos * canvas.width; y = canvas.height + radius; }
+      else { x = -radius; y = normPos * canvas.height; }
+
+      const target = getAimTarget(radius + 55);
+      const angle = Math.atan2(target.y - y, target.x - x);
+
+      blueOrbs.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        radius,
+        rotation: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() < 0.5 ? -1 : 1) * (0.008 + Math.random() * 0.008)
+      });
+    }
+
+    // 黒い円が四角（canvas）の中に残っている面積割合を計算
+    function getCircleInsideRatio(cx, cy, r) {
+      let total = 0;
+      let inside = 0;
+      const steps = 20;
+      const step = (r * 2) / steps;
+      for (let i = 0; i <= steps; i++) {
+        const dx = -r + i * step;
+        for (let j = 0; j <= steps; j++) {
+          const dy = -r + j * step;
+          if (dx * dx + dy * dy <= r * r) {
+            total++;
+            const px = cx + dx;
+            const py = cy + dy;
+            if (px >= 0 && px <= canvas.width && py >= 0 && py <= canvas.height) {
+              inside++;
+            }
+          }
+        }
+      }
+      return total > 0 ? inside / total : 0;
+    }
+
+    // 2. 黒と茶色の攻撃の予告（1秒前に四角の外側に緑色の四角を表示）
+    // 黒色が3割以上四角の中に残っているなら、画面の外にはみ出しても出現可能（はみ出し部分は非表示）
+    function scheduleBlackZone() {
+      const outerRadius = 60;
+      const radius = outerRadius * 0.6; // 36
+
+      let x = canvas.width / 2;
+      let y = canvas.height / 2;
+      for (let i = 0; i < 30; i++) {
+        const target = getAimTarget(outerRadius + 25);
+        const tx = target.x;
+        const ty = target.y;
+        if (getCircleInsideRatio(tx, ty, radius) >= 0.3) {
+          x = tx;
+          y = ty;
+          break;
+        }
+      }
+
+      const dTop = y;
+      const dRight = canvas.width - x;
+      const dBottom = canvas.height - y;
+      const dLeft = x;
+      const minD = Math.min(dTop, dRight, dBottom, dLeft);
+      let side = 0;
+      let normPos = x / canvas.width;
+      if (minD === dTop) { side = 0; normPos = x / canvas.width; }
+      else if (minD === dRight) { side = 1; normPos = y / canvas.height; }
+      else if (minD === dBottom) { side = 2; normPos = x / canvas.width; }
+      else { side = 3; normPos = y / canvas.height; }
+
+      const el = createIndicatorElement('black', side, normPos);
+      pendingSpawns.push({
+        type: 'black',
+        x,
+        y,
+        radius,
+        outerRadius,
+        remaining: 1000,
+        el
+      });
+    }
+
+    function launchBlackZone(p) {
+      blackZones.push({
+        x: p.x,
+        y: p.y,
+        radius: p.radius,
+        outerRadius: p.outerRadius,
+        warnTime: 2000,
+        activeTime: 650,
+        elapsed: 0,
+        active: false
+      });
+    }
+
+    // 3. 白い三角の攻撃の予告（茶色の四角が出た瞬間に予告線も表示）
+    function scheduleWhiteTriangle() {
+      const side = Math.floor(Math.random() * 4);
+      const normPos = 0.08 + Math.random() * 0.84;
+
+      let startX, startY;
+      if (side === 0) { startX = normPos * canvas.width; startY = 0; }
+      else if (side === 1) { startX = canvas.width; startY = normPos * canvas.height; }
+      else if (side === 2) { startX = normPos * canvas.width; startY = canvas.height; }
+      else { startX = 0; startY = normPos * canvas.height; }
+
+      const target = getAimTarget(75);
+      const angle = Math.atan2(target.y - startY, target.x - startX);
+      const speed = 3.2;
+
+      const el = createIndicatorElement('white', side, normPos);
+
+      const tri = {
+        originX: startX,
+        originY: startY,
+        x: startX - Math.cos(angle) * 26,
+        y: startY - Math.sin(angle) * 26,
+        angle,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        length: 30,
+        halfWidth: 8,
+        fired: false
+      };
+      whiteTriangles.push(tri);
+
+      pendingSpawns.push({
+        type: 'white',
+        side,
+        normPos,
+        remaining: 1000,
+        tri,
+        el
+      });
+    }
+
+    function getTriangleVertices(t) {
+      const cos = Math.cos(t.angle);
+      const sin = Math.sin(t.angle);
+      const tipX = t.x + cos * (t.length * 0.65);
+      const tipY = t.y + sin * (t.length * 0.65);
+      const baseX = t.x - cos * (t.length * 0.35);
+      const baseY = t.y - sin * (t.length * 0.35);
+      const perpX = -sin * t.halfWidth;
+      const perpY = cos * t.halfWidth;
+      return [
+        { x: tipX, y: tipY },
+        { x: baseX + perpX, y: baseY + perpY },
+        { x: baseX - perpX, y: baseY - perpY }
+      ];
+    }
+
+    function distToSegment(px, py, x1, y1, x2, y2) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+      let u = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+      u = Math.max(0, Math.min(1, u));
+      return Math.hypot(px - (x1 + u * dx), py - (y1 + u * dy));
+    }
+
+    function pointInTriangle(px, py, v0, v1, v2) {
+      const d1 = (px - v1.x) * (v0.y - v1.y) - (v0.x - v1.x) * (py - v1.y);
+      const d2 = (px - v2.x) * (v1.y - v2.y) - (v1.x - v2.x) * (py - v2.y);
+      const d3 = (px - v0.x) * (v2.y - v0.y) - (v2.x - v0.x) * (py - v0.y);
+      const hasNeg = (d1 < 0) || (d2 < 0) || (d3 < 0);
+      const hasPos = (d1 > 0) || (d2 > 0) || (d3 > 0);
+      return !(hasNeg && hasPos);
+    }
+
+    function circleHitsTriangle(cx, cy, cr, t) {
+      const [v0, v1, v2] = getTriangleVertices(t);
+      const effectiveR = Math.max(1, cr - 2);
+      if (pointInTriangle(cx, cy, v0, v1, v2)) return true;
+      return (
+        distToSegment(cx, cy, v0.x, v0.y, v1.x, v1.y) < effectiveR ||
+        distToSegment(cx, cy, v1.x, v1.y, v2.x, v2.y) < effectiveR ||
+        distToSegment(cx, cy, v2.x, v2.y, v0.x, v0.y) < effectiveR
+      );
+    }
+
+    // 現在のバフ状態に応じた自機の色を決定（切れる0.5秒前から基本色と明滅）
+    function getPlayerColor(now) {
+      const baseColor = getBasePlayerColor();
+      let activeType = null;
+      let remaining = 0;
+
+      if (blackBuffTimer > 0 && cyanBuffTimer > 0) {
+        if (lastGemType === 'cyan') {
+          activeType = 'cyan';
+          remaining = cyanBuffTimer;
+        } else {
+          activeType = 'black';
+          remaining = blackBuffTimer;
+        }
+      } else if (blackBuffTimer > 0) {
+        activeType = 'black';
+        remaining = blackBuffTimer;
+      } else if (cyanBuffTimer > 0) {
+        activeType = 'cyan';
+        remaining = cyanBuffTimer;
+      }
+
+      if (!activeType) return baseColor;
+
+      const buffColor = activeType === 'black' ? BLACK_GEM_COLOR : CYAN_GEM_COLOR;
+
+      if (remaining <= 500) {
+        const blinkOn = Math.floor(now / 80) % 2 === 0;
+        return blinkOn ? buffColor : baseColor;
+      }
+
+      return buffColor;
+    }
+
+    function handleHit() {
+      if (invulnTimer > 0) return;
+      lives -= 1;
+      if (cheats.threeLives) {
+        livesEl.textContent = Math.max(0, lives);
+      }
+      if (lives <= 0) {
+        gameOver();
+      } else {
+        invulnTimer = 1200; // 1.2秒の無敵時間
+      }
+    }
+
+    function gameOver() {
+      isPlaying = false;
+      isGameOverScreen = true;
+      cancelAnimationFrame(animationId);
+      hideJoystick();
+      clearPendingIndicators();
+
+      const survivedSec = survivalMs / 1000;
+      const survivedText = survivedSec.toFixed(1);
+      const cheatActive = isAnyCheatActive();
+
+      // 裏コマンドが入力されていないときのみベスト記録を更新
+      if (!cheatActive && survivedSec > bestTime) {
+        bestTime = survivedSec;
+        localStorage.setItem('one_hit_kill_best', bestTime.toFixed(1));
+        bestEl.textContent = bestTime.toFixed(1);
+      }
+
+      overlayTitle.textContent = 'GAME OVER';
+      if (cheatActive) {
+        overlayText.innerHTML = `耐久時間: <strong>${survivedText}秒</strong><br><span style="color:#fdba74;">※裏コマンド使用のため記録なし</span>`;
+      } else {
+        overlayText.innerHTML = `耐久時間: <strong>${survivedText}秒</strong><br>ベスト: ${bestTime.toFixed(1)}秒`;
+      }
+      startBtn.textContent = 'タイトルへ戻る';
+      overlay.classList.remove('hidden');
+    }
+
+    function update(dt, now) {
+      frameCount++;
+
+      // 耐久時間を加算して小数点1桁まで表示
+      survivalMs += dt;
+      timeEl.textContent = (survivalMs / 1000).toFixed(1);
+
+      if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - dt);
+
+      // バフ時間のカウントダウン
+      if (blackBuffTimer > 0) blackBuffTimer = Math.max(0, blackBuffTimer - dt);
+      if (cyanBuffTimer > 0) cyanBuffTimer = Math.max(0, cyanBuffTimer - dt);
+
+      // 宝石スポーン管理（10秒ごと）
+      nextGemDelay -= dt;
+      if (nextGemDelay <= 0) {
+        spawnGem();
+        nextGemDelay = getRandomGemDelay();
+      }
+
+      // 1秒前予告インジケーターのカウントダウンと攻撃発動
+      for (let i = pendingSpawns.length - 1; i >= 0; i--) {
+        const p = pendingSpawns[i];
+        p.remaining -= dt;
+        if (p.remaining <= 0) {
+          if (p.el && p.el.parentNode) p.el.parentNode.removeChild(p.el);
+          if (p.type === 'blue') launchBlueOrb(p.side, p.normPos);
+          else if (p.type === 'black') launchBlackZone(p);
+          else if (p.type === 'white' && p.tri) p.tri.fired = true;
+          pendingSpawns.splice(i, 1);
+        }
+      }
+
+      // 黒または茶色の予告範囲内にいるか判定（水色の宝石効果中は減速無視）
+      let inBlackOrBrownWarning = false;
+      if (cyanBuffTimer <= 0) {
+        for (const z of blackZones) {
+          if (!z.active) {
+            const d = Math.hypot(player.x - z.x, player.y - z.y);
+            if (d < z.outerRadius + player.radius) {
+              inBlackOrBrownWarning = true;
+              break;
+            }
+          }
+        }
+      }
+      const speedMultiplier = inBlackOrBrownWarning ? 0.5 : 1.0;
+
+      // 入力ベクトルの合成
+      let moveX = joystick.dx;
+      let moveY = joystick.dy;
+
+      if (keys.left) moveX -= 1;
+      if (keys.right) moveX += 1;
+      if (keys.up) moveY -= 1;
+      if (keys.down) moveY += 1;
+
+      const mag = Math.hypot(moveX, moveY);
+      if (mag > 1) {
+        moveX /= mag;
+        moveY /= mag;
+      }
+
+      player.x += moveX * player.speed * speedMultiplier;
+      player.y += moveY * player.speed * speedMultiplier;
+
+      if (player.x < player.radius) player.x = player.radius;
+      if (player.x > canvas.width - player.radius) player.x = canvas.width - player.radius;
+      if (player.y < player.radius) player.y = player.radius;
+      if (player.y > canvas.height - player.radius) player.y = canvas.height - player.radius;
+
+      // 宝石の取得判定
+      for (let i = gems.length - 1; i >= 0; i--) {
+        const g = gems[i];
+        g.pulse += dt * 0.006;
+        if (Math.hypot(player.x - g.x, player.y - g.y) < player.radius + g.radius + 2) {
+          if (g.type === 'black') {
+            blackBuffTimer = 3000;
+            lastGemType = 'black';
+          } else {
+            cyanBuffTimer = 3000;
+            lastGemType = 'cyan';
+          }
+          gems.splice(i, 1);
+        }
+      }
+
+      // 裏コマンドで攻撃種別を絞り込み
+      // H単独なら他の攻撃は出ない。HJなら白エリア＋黒と茶色も出る。
+      const anyFilter = cheats.onlyBlack || cheats.onlyWhite || cheats.onlyBlue || cheats.whiteZones;
+      const allowBlue = !anyFilter || cheats.onlyBlue;
+      const allowBlack = !anyFilter || cheats.onlyBlack;
+      const allowWhite = !anyFilter || cheats.onlyWhite;
+
+      if (allowBlue && frameCount % 160 === 40) {
+        scheduleBlueOrb();
+      }
+      if (allowBlack && frameCount % 210 === 110) {
+        scheduleBlackZone();
+      }
+      if (allowWhite && frameCount % 120 === 20) {
+        scheduleWhiteTriangle();
+      }
+
+      // H：0.1秒おきに小さめの白いダメージエリアを召喚
+      if (cheats.whiteZones) {
+        whiteZoneSpawnTimer -= dt;
+        if (whiteZoneSpawnTimer <= 0) {
+          spawnWhiteZone();
+          whiteZoneSpawnTimer = 100;
+        }
+      }
+
+      // 0. 小さめの白いダメージエリア（1秒後に攻撃判定）
+      for (let i = whiteZones.length - 1; i >= 0; i--) {
+        const wz = whiteZones[i];
+        wz.elapsed += dt;
+        if (!wz.active && wz.elapsed >= wz.warnTime) {
+          wz.active = true;
+        }
+        if (wz.active) {
+          if (Math.hypot(player.x - wz.x, player.y - wz.y) < player.radius + wz.radius - 2) {
+            handleHit();
+            if (!isPlaying) return;
+          }
+          if (wz.elapsed >= wz.warnTime + wz.activeTime) {
+            whiteZones.splice(i, 1);
+          }
+        }
+      }
+
+      // 1. 青い攻撃（雪の結晶の集合体）
+      for (let i = blueOrbs.length - 1; i >= 0; i--) {
+        const b = blueOrbs[i];
+        b.x += b.vx;
+        b.y += b.vy;
+        b.rotation += b.rotSpeed;
+        if (Math.hypot(player.x - b.x, player.y - b.y) < player.radius + b.radius - 4) {
+          handleHit();
+          if (!isPlaying) return;
+        }
+        if (b.x < -b.radius - 40 || b.x > canvas.width + b.radius + 40 ||
+            b.y < -b.radius - 40 || b.y > canvas.height + b.radius + 40) {
+          blueOrbs.splice(i, 1);
+        }
+      }
+
+      // 2. 黒い攻撃（予告エリア → 2秒後に攻撃判定）
+      for (let i = blackZones.length - 1; i >= 0; i--) {
+        const z = blackZones[i];
+        z.elapsed += dt;
+        if (!z.active && z.elapsed >= z.warnTime) {
+          z.active = true;
+        }
+        if (z.active) {
+          if (cyanBuffTimer <= 0 &&
+              Math.hypot(player.x - z.x, player.y - z.y) < player.radius + z.radius - 3) {
+            handleHit();
+            if (!isPlaying) return;
+          }
+          if (z.elapsed >= z.warnTime + z.activeTime) {
+            blackZones.splice(i, 1);
+          }
+        }
+      }
+
+      // 3. 白い鋭角二等辺三角形の攻撃（黒い宝石効果中は無効化）
+      for (let i = whiteTriangles.length - 1; i >= 0; i--) {
+        const t = whiteTriangles[i];
+        if (!t.fired) continue;
+        t.x += t.vx;
+        t.y += t.vy;
+        if (blackBuffTimer <= 0 && circleHitsTriangle(player.x, player.y, player.radius, t)) {
+          handleHit();
+          if (!isPlaying) return;
+        }
+        if (t.x < -60 || t.x > canvas.width + 60 || t.y < -60 || t.y > canvas.height + 60) {
+          whiteTriangles.splice(i, 1);
+        }
+      }
+
+      player.color = getPlayerColor(now);
+    }
+
+    // ひし形の宝石を描画
+    function drawGem(g) {
+      const s = g.radius + Math.sin(g.pulse) * 1.4;
+      ctx.save();
+      ctx.translate(g.x, g.y);
+
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 1.15);
+      ctx.lineTo(s * 0.9, 0);
+      ctx.lineTo(0, s * 1.15);
+      ctx.lineTo(-s * 0.9, 0);
+      ctx.closePath();
+
+      if (g.type === 'black') {
+        ctx.fillStyle = '#0f0f0f';
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(0, -s * 0.75);
+        ctx.lineTo(s * 0.45, -s * 0.1);
+        ctx.lineTo(0, -s * 0.15);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#38bdf8';
+        ctx.fill();
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(0, -s * 0.75);
+        ctx.lineTo(s * 0.45, -s * 0.1);
+        ctx.lineTo(0, -s * 0.15);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    // 雪の結晶を1つ描くヘルパー
+    function drawSnowflakeShape(r, color, lineWidth) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lineWidth;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 6; i++) {
+        ctx.save();
+        ctx.rotate((Math.PI / 3) * i);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -r);
+        ctx.moveTo(0, -r * 0.52);
+        ctx.lineTo(-r * 0.28, -r * 0.75);
+        ctx.moveTo(0, -r * 0.52);
+        ctx.lineTo(r * 0.28, -r * 0.75);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 青い攻撃を「雪の結晶が集まったような見た目」で描画
+    function drawSnowClusterOrb(b) {
+      ctx.save();
+      ctx.translate(b.x, b.y);
+
+      const grad = ctx.createRadialGradient(0, 0, b.radius * 0.15, 0, 0, b.radius);
+      grad.addColorStop(0, 'rgba(224, 242, 254, 0.65)');
+      grad.addColorStop(0.55, 'rgba(56, 189, 248, 0.42)');
+      grad.addColorStop(1, 'rgba(3, 105, 161, 0.18)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, b.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.rotate(b.rotation);
+
+      drawSnowflakeShape(b.radius * 0.62, 'rgba(255, 255, 255, 0.92)', 2.2);
+
+      const ringDist = b.radius * 0.58;
+      const smallR = b.radius * 0.30;
+      for (let i = 0; i < 6; i++) {
+        const ang = (Math.PI / 3) * i + 0.25;
+        ctx.save();
+        ctx.translate(Math.cos(ang) * ringDist, Math.sin(ang) * ringDist);
+        ctx.rotate(-ang);
+        drawSnowflakeShape(smallR, i % 2 === 0 ? 'rgba(224, 242, 254, 0.9)' : 'rgba(125, 211, 252, 0.92)', 1.5);
+        ctx.restore();
+      }
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      for (let i = 0; i < 6; i++) {
+        const ang = (Math.PI / 3) * i - 0.25;
+        const d = b.radius * 0.82;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * d, Math.sin(ang) * d, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = '#0b3d91';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.25)';
+      ctx.lineWidth = 1;
+      for (let p = 0; p <= canvas.width; p += 30) {
+        ctx.beginPath();
+        ctx.moveTo(p, 0);
+        ctx.lineTo(p, canvas.height);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(0, p);
+        ctx.lineTo(canvas.width, p);
+        ctx.stroke();
+      }
+
+      // 2. 黒い攻撃とその周りのダメージ判定のない茶色エリア（最小サイズ統一・茶色:黒 = 4:6）
+      for (const z of blackZones) {
+        if (!z.active) {
+          const progress = Math.min(1, z.elapsed / z.warnTime);
+
+          ctx.fillStyle = 'rgba(139, 90, 43, 0.52)';
+          ctx.beginPath();
+          ctx.arc(z.x, z.y, z.outerRadius, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = 'rgba(193, 136, 82, 0.75)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.fillStyle = `rgba(0, 0, 0, ${0.28 + progress * 0.35})`;
+          ctx.beginPath();
+          ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(z.x, z.y, z.radius * (1 - progress), 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = 'rgba(139, 90, 43, 0.72)';
+          ctx.beginPath();
+          ctx.arc(z.x, z.y, z.outerRadius, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = '#c18852';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.fillStyle = '#000000';
+          ctx.beginPath();
+          ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = '#ff4d4d';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        }
+      }
+
+      // 0. 裏コマンドH：小さめの白いダメージエリア
+      for (const wz of whiteZones) {
+        if (!wz.active) {
+          const progress = Math.min(1, wz.elapsed / wz.warnTime);
+          ctx.fillStyle = `rgba(255, 255, 255, ${0.15 + progress * 0.2})`;
+          ctx.beginPath();
+          ctx.arc(wz.x, wz.y, wz.radius, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.arc(wz.x, wz.y, wz.radius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // 1秒のカウントダウンを内側へ縮む円で表現
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(wz.x, wz.y, wz.radius * (1 - progress), 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+          ctx.beginPath();
+          ctx.arc(wz.x, wz.y, wz.radius, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = '#7dd3fc';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      }
+
+      // 3. 白い三角の軌道予測点線（茶色の四角が出てきたタイミングから表示・消えない）
+      for (const t of whiteTriangles) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.moveTo(t.originX, t.originY);
+        ctx.lineTo(t.originX + Math.cos(t.angle) * 560, t.originY + Math.sin(t.angle) * 560);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 1. 青い攻撃（雪の結晶が集まった見た目）
+      for (const b of blueOrbs) {
+        drawSnowClusterOrb(b);
+      }
+
+      // 宝石アイテム描画
+      for (const g of gems) {
+        drawGem(g);
+      }
+
+      // 3. 白い鋭角二等辺三角形（発射後に描画）
+      for (const t of whiteTriangles) {
+        if (!t.fired) continue;
+        const [v0, v1, v2] = getTriangleVertices(t);
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(v0.x, v0.y);
+        ctx.lineTo(v1.x, v1.y);
+        ctx.lineTo(v2.x, v2.y);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      // プレイヤー描画（被弾後の無敵時間中は点滅）
+      ctx.save();
+      if (invulnTimer > 0 && Math.floor(invulnTimer / 80) % 2 === 0) {
+        ctx.globalAlpha = 0.4;
+      }
+      ctx.fillStyle = player.color;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function loop(now) {
+      if (!isPlaying) return;
+      const dt = Math.min(50, now - lastTime);
+      lastTime = now;
+      update(dt, now);
+      draw();
+      animationId = requestAnimationFrame(loop);
+    }
+
+    startBtn.addEventListener('click', () => {
+      if (isGameOverScreen) {
+        showTitleScreen();
+      } else {
+        startGame();
+      }
+    });
+
+    // 初期画面描画
+    draw();
+  </script>
+</body>
+</html>
